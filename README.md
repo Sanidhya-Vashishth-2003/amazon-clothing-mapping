@@ -1,5 +1,7 @@
 # Amazon Clothing Mapping — Apparel Price, Size & Buy Box Monitor
 
+![Amazon Clothing Mapping Preview](./assets/preview.png)
+
 A FastAPI monitoring engine and responsive web dashboard built to track apparel listings across Amazon India size variations (**XS, S, M, L, XL**), price bounds (**ASP & Deal Price**), **Buy Box seller status**, and **duplicate ASIN mappings**.
 
 > **Demo Mode Included:** This repository contains **zero proprietary ASINs, SKUs, Google Sheets, or company spreadsheets**. On initial startup without an external master Excel workbook, `dummy_data.py` automatically seeds synthetic demo apparel styles (`DEMO-TEE-101`, `DEMO-SHIRT-102`, `DEMO-JACKET-103`) and fake ASINs (`B00DEMO101`–`B00DEMO305`) so you can run and explore every dashboard view immediately.
