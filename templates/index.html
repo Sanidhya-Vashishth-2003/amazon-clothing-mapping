@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Amazon Clothing Mapping — Apparel Price &amp; Size Sentinel</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .badge-live { background-color: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; font-weight: 700; }
+        .badge-oos { background-color: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700; }
+        .badge-pending { background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+        .badge-above-asp { background-color: #fef2f2; color: #dc2626; border: 1px solid #f87171; font-weight: 800; }
+        .badge-dup { background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a; font-weight: 700; }
+        .pulse-scan { animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+        /* Custom scrollbars */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+
+    <!-- Top Sticky Navigation -->
+    <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-30 backdrop-blur">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-4">
+            <div class="flex items-center space-x-3.5">
+                <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-pink-600 via-rose-500 to-indigo-600 flex items-center justify-center text-white text-lg shadow-lg shadow-pink-600/30">
+                    <i class="fa-solid fa-shirt"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
+                            Amazon Clothing Mapping
+                        </h1>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span> 24/7 Active
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
+                        <span>Authorized: <b class="text-emerald-400" id="authorizedSellerDisplay">Authorized Retail Partner</b></span>
+                        <span class="text-slate-600">|</span>
+                        <span>Company: <b class="text-amber-400" id="companySellerDisplay">Brand Storefront</b></span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex items-center space-x-2">
+                <button onclick="triggerScan()" id="btnScanNow" class="flex items-center space-x-2 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-md shadow-indigo-600/20">
+                    <i class="fa-solid fa-play"></i>
+                    <span>Sweep Now</span>
+                </button>
+                <a href="/api/download-report" class="flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition shadow-md shadow-emerald-600/20">
+                    <i class="fa-solid fa-file-excel"></i>
+                    <span class="hidden sm:inline">Excel Report</span>
+                </a>
+                <button onclick="openModal('uploadModal')" class="flex items-center space-x-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-3 py-2 rounded-lg transition border border-slate-700">
+                    <i class="fa-solid fa-upload"></i>
+                    <span class="hidden sm:inline">Upload Report</span>
+                </button>
+                <button onclick="triggerAutoHeal()" id="btnAutoHeal" class="flex items-center space-x-1.5 bg-slate-800 hover:bg-slate-700 text-teal-300 text-xs font-semibold px-3 py-2 rounded-lg transition border border-teal-500/30 shadow-sm" title="Auto-Fix & Self-Heal: Sanitizes database, purges trailing cells, and verifies 17-col alignment across sheets">
+                    <i class="fa-solid fa-shield-heart text-teal-400"></i>
+                    <span class="hidden md:inline">Auto-Fix</span>
+                </button>
+                <button onclick="openModal('settingsModal')" class="flex items-center space-x-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-3 py-2 rounded-lg transition border border-slate-700" title="Settings">
+                    <i class="fa-solid fa-gear"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Live Scan Progress Banner -->
+        <div id="scanProgressBarContainer" class="hidden bg-slate-900 border-t border-slate-800 px-4 py-2">
+            <div class="max-w-7xl mx-auto flex items-center justify-between text-xs text-indigo-300 mb-1.5">
+                <span class="flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-emerald-400 pulse-scan"></span>
+                    <span id="scanStatusText">Checking ASINs across Amazon India...</span>
+                </span>
+                <span id="scanPercentText" class="font-bold font-mono">0%</span>
+            </div>
+            <div class="max-w-7xl mx-auto w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                <div id="scanProgressBar" class="bg-gradient-to-r from-pink-500 to-indigo-500 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- KPI Metric Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 shadow-sm">
+                <div class="text-[11px] text-slate-400 font-medium">Total Listings</div>
+                <div class="text-2xl font-bold text-white mt-1" id="kpiTotal">418</div>
+                <div class="text-[10px] text-slate-500 mt-1" id="kpiUniqueAsins">414 unique ASINs</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 shadow-sm">
+                <div class="text-[11px] text-indigo-400 font-medium">Parent Styles</div>
+                <div class="text-2xl font-bold text-indigo-300 mt-1" id="kpiStyles">101</div>
+                <div class="text-[10px] text-slate-500 mt-1">Apparel families</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 shadow-sm">
+                <div class="text-[11px] text-emerald-400 font-medium">Live In Stock</div>
+                <div class="text-2xl font-bold text-emerald-400 mt-1" id="kpiLive">--</div>
+                <div class="text-[10px] text-slate-500 mt-1">Available for sale</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 shadow-sm">
+                <div class="text-[11px] text-rose-400 font-medium">Out of Stock</div>
+                <div class="text-2xl font-bold text-rose-400 mt-1" id="kpiOOS">--</div>
+                <div class="text-[10px] text-slate-500 mt-1">OOS or 404 Dogs</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-amber-500/30 rounded-xl p-3.5 bg-amber-950/20 shadow-sm">
+                <div class="text-[11px] text-amber-300 font-bold flex items-center gap-1">
+                    <i class="fa-solid fa-cubes-stacked text-xs"></i> Partial Size OOS
+                </div>
+                <div class="text-2xl font-bold text-amber-300 mt-1" id="kpiPartialOOS">--</div>
+                <div class="text-[10px] text-amber-200/60 mt-1">Styles with 1+ OOS sizes</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-red-500/40 rounded-xl p-3.5 bg-red-950/20 shadow-sm">
+                <div class="text-[11px] text-red-400 font-bold flex items-center gap-1">
+                    <i class="fa-solid fa-arrow-trend-up text-xs"></i> Selling &gt; ASP
+                </div>
+                <div class="text-2xl font-bold text-red-400 mt-1" id="kpiAboveASP">--</div>
+                <div class="text-[10px] text-red-300/60 mt-1">Price exceeds target</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 shadow-sm">
+                <div class="text-[11px] text-purple-400 font-medium">Hijacked Buybox</div>
+                <div class="text-2xl font-bold text-purple-400 mt-1" id="kpiHijacked">--</div>
+                <div class="text-[10px] text-slate-500 mt-1">Unauthorized / Third-Party</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-yellow-500/30 rounded-xl p-3.5 shadow-sm">
+                <div class="text-[11px] text-yellow-400 font-bold flex items-center gap-1">
+                    <i class="fa-solid fa-copy text-xs"></i> Duplicate SKUs
+                </div>
+                <div class="text-2xl font-bold text-yellow-300 mt-1" id="kpiDuplicates">8</div>
+                <div class="text-[10px] text-yellow-200/60 mt-1" id="kpiLastChecked">Last: --</div>
+            </div>
+        </div>
+
+        <!-- Navigation Tabs: Live Listings vs Style Matrix vs Change Log -->
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-4">
+            <div class="flex space-x-2">
+                <button onclick="switchTab('matrix')" id="tabBtnMatrix" class="px-4 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-table-cells"></i> Style &amp; Size Matrix
+                </button>
+                <button onclick="switchTab('listings')" id="tabBtnListings" class="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-slate-300 hover:text-white transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-table-list"></i> SKU Listings Details
+                </button>
+                <button onclick="switchTab('changelog')" id="tabBtnChangelog" class="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-slate-300 hover:text-white transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-clock-rotate-left"></i> Change Log &amp; Events
+                </button>
+                <button onclick="switchTab('pipeline')" id="tabBtnPipeline" class="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-slate-300 hover:text-white transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-rocket text-indigo-400"></i> Future Pipeline
+                </button>
+            </div>
+
+            <!-- Filter Controls -->
+            <div class="flex items-center space-x-2.5 w-full sm:w-auto" id="tableControls">
+                <!-- Size Filter -->
+                <select id="sizeFilterSelect" onchange="applyFilters()" class="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="ALL">All Sizes</option>
+                    <option value="XS">Size XS</option>
+                    <option value="S">Size S</option>
+                    <option value="M">Size M</option>
+                    <option value="L">Size L</option>
+                    <option value="XL">Size XL</option>
+                    <option value="PARENT">Parent ASINs</option>
+                </select>
+
+                <!-- Issue Filter -->
+                <select id="issueFilterSelect" onchange="applyFilters()" class="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="">All Listings</option>
+                    <option value="above_asp">🚨 Selling &gt; ASP</option>
+                    <option value="partial_oos">📦 Partial Size OOS</option>
+                    <option value="oos">📦 Out of Stock / 404</option>
+                    <option value="deal_lower">❌ Deal Mismatch</option>
+                    <option value="hijacked">🦹 Buybox Hijacked</option>
+                    <option value="duplicates">👯 Duplicate Listings</option>
+                    <option value="live">✅ Live In Stock</option>
+                </select>
+
+                <!-- Search Input -->
+                <div class="relative flex-1 sm:w-56">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-xs text-slate-500"></i>
+                    <input type="text" id="searchInput" oninput="debounceSearch()" placeholder="Search SKU, Style, ASIN..." class="w-full bg-slate-900 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================== -->
+        <!-- VIEW 1: STYLE & SIZE MATRIX (Primary View)     -->
+        <!-- ============================================== -->
+        <div id="matrixView" class="space-y-3">
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+                <div class="p-3 bg-slate-900 border-b border-slate-800 flex justify-between items-center text-xs text-slate-400">
+                    <span class="font-semibold text-slate-200">Executive Style Matrix &amp; Size Variation Health</span>
+                    <span class="text-slate-500">Auto-saved comments, live stock pricing, Buybox tracking &amp; links</span>
+                </div>
+                <div class="overflow-x-auto max-h-[700px]">
+                    <table class="w-full text-left text-xs text-slate-300 border-collapse border border-slate-800">
+                        <thead class="bg-slate-900 text-slate-400 uppercase tracking-wider text-[11px] sticky top-0 z-10 border-b border-slate-800">
+                            <tr>
+                                <th class="py-3 px-3 border border-slate-800 w-[240px]">Comment</th>
+                                <th class="py-3 px-3 border border-slate-800 text-center font-bold">Master SKU</th>
+                                <th class="py-3 px-3 border border-slate-800">Color / Fabric Code</th>
+                                <th class="py-3 px-3 border border-slate-800 text-center font-bold">Live Status</th>
+                                <th class="py-3 px-3 border border-slate-800 text-center font-bold">Buy Box Winner</th>
+                                <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Rating &amp; Reviews</th>
+                                <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Target ASP (₹)</th>
+                                <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Target Deal (₹)</th>
+                                <th class="py-3 px-3 border border-purple-800/60 bg-[#4338CA] text-white text-center font-bold">Deal Status</th>
+                                <th class="py-2.5 px-3 min-w-[95px] border border-teal-800/60 bg-[#0F766E] text-white text-center font-bold leading-tight">XS<br><span class="text-[9px] font-medium text-emerald-300 block tracking-tight mt-0.5">(Live Price)</span></th>
+                                <th class="py-2.5 px-3 min-w-[95px] border border-teal-800/60 bg-[#0F766E] text-white text-center font-bold leading-tight">S<br><span class="text-[9px] font-medium text-emerald-300 block tracking-tight mt-0.5">(Live Price)</span></th>
+                                <th class="py-2.5 px-3 min-w-[95px] border border-teal-800/60 bg-[#0F766E] text-white text-center font-bold leading-tight">M<br><span class="text-[9px] font-medium text-emerald-300 block tracking-tight mt-0.5">(Live Price)</span></th>
+                                <th class="py-2.5 px-3 min-w-[95px] border border-teal-800/60 bg-[#0F766E] text-white text-center font-bold leading-tight">L<br><span class="text-[9px] font-medium text-emerald-300 block tracking-tight mt-0.5">(Live Price)</span></th>
+                                <th class="py-2.5 px-3 min-w-[95px] border border-teal-800/60 bg-[#0F766E] text-white text-center font-bold leading-tight">XL<br><span class="text-[9px] font-medium text-emerald-300 block tracking-tight mt-0.5">(Live Price)</span></th>
+                                <th class="py-3 px-3 border border-slate-800 text-center font-bold">Status</th>
+                                <th class="py-3 px-3 border border-slate-800 text-center">Last Update</th>
+                                <th class="py-3 px-3 border border-slate-800 text-center">Link</th>
+                            </tr>
+                        </thead>
+                        <tbody id="matrixTableBody" class="divide-y divide-slate-800/80">
+                            <tr>
+                                <td colspan="17" class="text-center py-12 text-slate-500">Loading Style Matrix...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================== -->
+        <!-- VIEW 2: SKU LISTINGS DETAILED BREAKDOWN        -->
+        <!-- ============================================== -->
+        <div id="listingsView" class="hidden bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+            <div class="overflow-x-auto max-h-[700px]">
+                <table class="w-full text-left text-xs text-slate-300 border-collapse border border-slate-800">
+                    <thead class="bg-slate-900 text-slate-400 uppercase tracking-wider text-[11px] sticky top-0 z-10 border-b border-slate-800">
+                        <tr>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Seller SKU</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Size</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Parent Style</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">ASIN</th>
+                            <th class="py-3 px-3 border border-slate-800 max-w-[200px]">Product Title</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Stock Status</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Buybox Winner</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Deal (Active / Inactive)</th>
+                            <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Target ASP (₹)</th>
+                            <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Target Deal (₹)</th>
+                            <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Mismatch in Deal</th>
+                            <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Live Selling Price (₹)</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Price Status</th>
+                            <th class="py-3 px-3 border border-slate-800 max-w-[220px]">Style Size Stock Breakdown</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Duplicate?</th>
+                            <th class="py-3 px-3 border border-slate-800">Issue Summary</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Last Checked</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Link</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listingsTableBody" class="divide-y divide-slate-800/80">
+                        <tr>
+                            <td colspan="18" class="text-center py-12 text-slate-500">Loading apparel catalog listings...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ============================================== -->
+        <!-- VIEW 3: CHANGE LOG TABLE                       -->
+        <!-- ============================================== -->
+        <div id="changelogView" class="hidden bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+            <div class="p-3 bg-slate-900 border-b border-slate-800 flex justify-between items-center text-xs text-slate-400">
+                <span>Chronological Audit Trail</span>
+                <span class="text-slate-500">Every size going OOS, price increase &gt; ASP, or seller hijack is recorded here with exact Date &amp; Time</span>
+            </div>
+            <div class="overflow-x-auto max-h-[700px]">
+                <table class="w-full text-left text-xs text-slate-300 border-collapse border border-slate-800">
+                    <thead class="bg-slate-900 text-slate-400 uppercase tracking-wider text-[11px] sticky top-0 z-10 border-b border-slate-800">
+                        <tr>
+                            <th class="py-3 px-3 border border-slate-800">Date &amp; Time (IST)</th>
+                            <th class="py-3 px-3 border border-slate-800">Seller SKU</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Size</th>
+                            <th class="py-3 px-3 border border-slate-800">Style</th>
+                            <th class="py-3 px-3 border border-slate-800">ASIN</th>
+                            <th class="py-3 px-3 border border-slate-800">Event Type</th>
+                            <th class="py-3 px-3 border border-slate-800">Old Value</th>
+                            <th class="py-3 px-3 border border-slate-800">New Value</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center">Severity</th>
+                            <th class="py-3 px-3 border border-slate-800">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody id="changelogTableBody" class="divide-y divide-slate-800/80">
+                        <tr>
+                            <td colspan="10" class="text-center py-12 text-slate-500">Loading change log...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ============================================== -->
+        <!-- VIEW 4: FUTURE PIPELINE (Master Catalog & Future) -->
+        <!-- ============================================== -->
+        <div id="pipelineView" class="hidden bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+            <div class="p-4 border-b border-slate-800 bg-slate-950/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                    <span class="font-bold text-white text-sm flex items-center gap-2">
+                        <i class="fa-solid fa-rocket text-indigo-400"></i> Apparel Master Catalog &amp; Pipeline Roadmap
+                    </span>
+                    <span class="text-slate-400 text-xs block mt-0.5">Demo catalog roadmap showing active vs. planned styles dynamically synced from the catalog database.</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="filterPipeline('all')" id="pipeFilterAll" class="px-3 py-1 rounded-md text-xs font-bold bg-indigo-600 text-white shadow">All Styles</button>
+                    <button onclick="filterPipeline('active')" id="pipeFilterActive" class="px-3 py-1 rounded-md text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white">Active on Amazon</button>
+                    <button onclick="filterPipeline('planned')" id="pipeFilterPlanned" class="px-3 py-1 rounded-md text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white">Planned Future</button>
+                </div>
+            </div>
+            <div class="overflow-x-auto max-h-[700px]">
+                <table class="w-full text-left text-xs text-slate-300 border-collapse border border-slate-800">
+                    <thead class="bg-slate-900 text-slate-400 uppercase tracking-wider text-[11px] sticky top-0 z-10 border-b border-slate-800">
+                        <tr>
+                            <th class="py-3 px-3 border border-slate-800 text-center font-bold">Master SKU</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center font-mono">Style Code</th>
+                            <th class="py-3 px-3 border border-slate-800 text-center font-bold">Catalog Status</th>
+                            <th class="py-3 px-3 border border-slate-800">Active Variations / Colors</th>
+                            <th class="py-3 px-3 border border-teal-800/60 bg-[#0F766E] text-white text-center font-bold">Planned Sizes</th>
+                            <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Target ASP (₹)</th>
+                            <th class="py-3 px-3 border border-amber-700/60 bg-[#B97034] text-white text-center font-bold">Target Deal (₹)</th>
+                            <th class="py-3 px-3 border border-purple-800/60 bg-[#4338CA] text-white text-center font-bold">Pipeline Stage</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pipelineTableBody" class="divide-y divide-slate-800/80">
+                        <tr>
+                            <td colspan="8" class="text-center py-12 text-slate-500">Loading pipeline...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Upload Excel Modal -->
+    <div id="uploadModal" class="fixed inset-0 bg-black/75 flex items-center justify-center z-50 hidden backdrop-blur-sm">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-lg w-full p-6 text-slate-200 shadow-2xl">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-file-excel text-emerald-400"></i> Manage & Upload Catalog
+                </h3>
+                <button onclick="closeModal('uploadModal')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+
+            <!-- Download Pre-Populated Master Template Banner -->
+            <div class="mb-5 p-3.5 rounded-xl bg-indigo-950/50 border border-indigo-500/30 flex items-center justify-between gap-3 shadow-inner">
+                <div>
+                    <div class="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-download text-indigo-400"></i> Download Current Master Template
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1 leading-snug">
+                        Pre-populated with all current listings. Edit prices/details, delete rows to remove items, or add new rows at the bottom.
+                    </div>
+                </div>
+                <a href="/api/download-template" download class="px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-1.5 shrink-0 shadow-md shadow-indigo-600/30">
+                    <i class="fa-solid fa-file-arrow-down"></i> Get Template
+                </a>
+            </div>
+
+            <form id="uploadForm" onsubmit="handleUpload(event)" class="space-y-4">
+                <!-- Sync Mode Options -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Upload Action</label>
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                            <input type="radio" name="catalogSyncMode" value="merge" checked class="mt-0.5 text-indigo-600 focus:ring-0">
+                            <div>
+                                <span class="font-bold text-slate-200 block text-xs">Merge / Add New</span>
+                                <span class="text-[10px] text-slate-400 leading-tight block mt-0.5">Adds new SKUs & updates prices without removing any existing items.</span>
+                            </div>
+                        </label>
+                        <label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                            <input type="radio" name="catalogSyncMode" value="replace" class="mt-0.5 text-amber-500 focus:ring-0">
+                            <div>
+                                <span class="font-bold text-amber-300 block text-xs">Full Sync / Replace</span>
+                                <span class="text-[10px] text-slate-400 leading-tight block mt-0.5">Matches database to sheet (removes any items you deleted).</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- File Input -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Select Modified Excel Sheet (.xlsx)</label>
+                    <input type="file" id="excelFileInput" accept=".xlsx, .xls" required class="block w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700 cursor-pointer bg-slate-950 border border-slate-800 rounded-lg p-2">
+                </div>
+
+                <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+                    <button type="button" onclick="closeModal('uploadModal')" class="px-4 py-2 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Cancel</button>
+                    <button type="submit" id="btnUploadSubmit" class="px-4 py-2 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition flex items-center gap-1.5 shadow-md shadow-emerald-600/30">
+                        <i class="fa-solid fa-cloud-arrow-up"></i> Upload &amp; Sync
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="fixed inset-0 bg-black/75 flex items-center justify-center z-50 hidden backdrop-blur-sm">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-lg w-full p-6 text-slate-200 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-gear text-indigo-400"></i> Sentinel Settings
+                </h3>
+                <button onclick="closeModal('settingsModal')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            
+            <form id="settingsForm" onsubmit="saveSettings(event)" class="space-y-4 text-xs">
+                <!-- Sellers -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-semibold text-slate-300 mb-1">Authorized 1P Seller</label>
+                        <input type="text" id="settingAuthSeller" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200" placeholder="Authorized Retail Partner">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-300 mb-1">Company Seller Name</label>
+                        <input type="text" id="settingCompanySeller" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200" placeholder="Brand Storefront">
+                    </div>
+                </div>
+
+                <!-- Scan Interval -->
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-slate-400 mb-1">Scan Interval (Min)</label>
+                        <input type="number" id="settingInterval" min="10" max="1440" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200" placeholder="30">
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Workers (Threads)</label>
+                        <input type="number" id="settingWorkers" min="1" max="25" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200" placeholder="6">
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Delay (Sec)</label>
+                        <input type="number" step="0.1" id="settingDelay" min="0.1" max="5.0" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200" placeholder="0.4">
+                    </div>
+                </div>
+
+                <!-- Google Sheets Live Sync -->
+                <div class="border-t border-slate-800 pt-3">
+                    <h4 class="font-bold text-emerald-400 mb-1 flex items-center justify-between">
+                        <span class="flex items-center gap-1.5"><i class="fa-solid fa-table"></i> Google Sheets Live Sync</span>
+                        <button type="button" id="btnSyncSheets" onclick="manualSyncGoogleSheets()" class="px-2.5 py-1 text-[11px] rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">
+                            <i class="fa-solid fa-arrows-rotate"></i> Sync Google Sheets Now
+                        </button>
+                    </h4>
+                    <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 mb-2 text-[11px]">
+                        <p class="text-slate-400 mb-1">1. Share your Google Sheet as <b>Editor</b> with Service Account:</p>
+                        <div class="flex items-center justify-between bg-black/40 px-2 py-1.5 rounded border border-slate-800 font-mono text-emerald-400 text-[11px]">
+                            <span id="serviceAccountEmailSpan">your-service-account@your-project-id.iam.gserviceaccount.com</span>
+                            <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('serviceAccountEmailSpan').innerText); alert('Copied service account email!');" class="text-slate-400 hover:text-white ml-2 text-xs" title="Copy Email">
+                                <i class="fa-solid fa-copy"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="space-y-2">
+                        <div>
+                            <label class="block text-slate-400 mb-1">Google Sheet URL or Spreadsheet ID</label>
+                            <input type="text" id="settingGoogleSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/1abc.../edit" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200">
+                        </div>
+                        <div class="flex items-center space-x-2 pt-1">
+                            <input type="checkbox" id="settingGoogleSheetEnabled" class="rounded bg-slate-950 border-slate-800 text-emerald-500">
+                            <label for="settingGoogleSheetEnabled" class="text-slate-300 text-xs">Enable auto-sync after every 30-min scan</label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- WhatsApp CallMeBot -->
+                <div class="border-t border-slate-800 pt-3">
+                    <h4 class="font-bold text-emerald-400 mb-2 flex items-center gap-1.5">
+                        <i class="fa-brands fa-whatsapp"></i> WhatsApp Alerts (CallMeBot - 100% Free)
+                    </h4>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-slate-400 mb-1">WhatsApp Phone (Country Code)</label>
+                            <input type="text" id="settingWaPhone" placeholder="919876543210" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1">CallMeBot API Key</label>
+                            <input type="text" id="settingWaApiKey" placeholder="123456" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Gmail Alerts -->
+                <div class="border-t border-slate-800 pt-3">
+                    <h4 class="font-bold text-indigo-400 mb-2 flex items-center gap-1.5">
+                        <i class="fa-solid fa-envelope"></i> Gmail SMTP Alerts
+                    </h4>
+                    <div class="grid grid-cols-2 gap-2 mb-2">
+                        <div>
+                            <label class="block text-slate-400 mb-1">Sender Gmail</label>
+                            <input type="email" id="settingSmtpUser" placeholder="your-email@gmail.com" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1">App Password (16 chars)</label>
+                            <input type="password" id="settingSmtpPass" placeholder="xxxx xxxx xxxx xxxx" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Alert Recipient Email</label>
+                        <input type="email" id="settingAlertEmail" placeholder="recipient@example.com" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200">
+                    </div>
+                </div>
+
+                <!-- 24/7 Render Keep-Alive -->
+                <div class="border-t border-slate-800 pt-3">
+                    <h4 class="font-bold text-sky-400 mb-1 flex items-center gap-1.5">
+                        <i class="fa-solid fa-arrows-rotate"></i> 24/7 Render Keep-Alive Ping
+                    </h4>
+                    <p class="text-[11px] text-slate-400 mb-2">Companion Pinger URL (to prevent Render free-tier idle spin-down):</p>
+                    <input type="url" id="settingSecondaryUrl" placeholder="https://your-companion-pinger.onrender.com" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200">
+                </div>
+
+                <div class="flex justify-end space-x-2 pt-2">
+                    <button type="button" onclick="closeModal('settingsModal')" class="px-4 py-2 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Close</button>
+                    <button type="submit" class="px-4 py-2 text-xs rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">Save Settings</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        let searchTimeout = null;
+        let isScanningActive = false;
+        let currentTab = 'matrix';
+        let authorizedSellerMatch = 'authorized retail partner';
+        let companySellerMatch = 'brand storefront'; // Default to Executive Style Matrix
+
+        async function fetchStatus() {
+            try {
+                const res = await fetch('/api/status');
+                const data = await res.json();
+                const s = data.summary;
+
+                // KPI Cards
+                document.getElementById('kpiTotal').innerText = s.total_listings || 0;
+                document.getElementById('kpiStyles').innerText = s.unique_styles || 0;
+                document.getElementById('kpiUniqueAsins').innerText = (s.unique_asins || 0) + ' unique ASINs';
+                document.getElementById('kpiLive').innerText = s.live_count || 0;
+                document.getElementById('kpiOOS').innerText = (s.oos_count + s.not_found_count) || 0;
+                document.getElementById('kpiPartialOOS').innerText = s.partial_oos_count || 0;
+                document.getElementById('kpiAboveASP').innerText = s.above_asp_count || 0;
+                document.getElementById('kpiHijacked').innerText = s.hijacked_count || 0;
+                document.getElementById('kpiDuplicates').innerText = s.duplicate_count || 0;
+                document.getElementById('kpiLastChecked').innerText = 'Last: ' + (s.last_checked_at || 'Never');
+
+                document.getElementById('authorizedSellerDisplay').innerText = data.authorized_seller || 'Authorized Retail Partner';
+                document.getElementById('companySellerDisplay').innerText = data.company_seller || 'Brand Storefront';
+                authorizedSellerMatch = (data.authorized_seller || 'Authorized Retail Partner').toLowerCase();
+                companySellerMatch = (data.company_seller || 'Brand Storefront').toLowerCase();
+
+                // Scan Progress Bar
+                const p = data.scan_progress;
+                const pContainer = document.getElementById('scanProgressBarContainer');
+                const btnScan = document.getElementById('btnScanNow');
+
+                if (p.is_running) {
+                    isScanningActive = true;
+                    pContainer.classList.remove('hidden');
+                    document.getElementById('scanProgressBar').style.width = p.progress_percent + '%';
+                    document.getElementById('scanPercentText').innerText = p.progress_percent + '% (' + p.completed + '/' + p.total + ')';
+                    document.getElementById('scanStatusText').innerText = 'Checking ASIN: ' + (p.current_asin || '...') + ' | Issues found: ' + p.issues_found;
+                    btnScan.classList.add('opacity-50', 'pointer-events-none');
+                    btnScan.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Scanning...</span>';
+                    setTimeout(fetchStatus, 1500); // Fast polling while scanning
+                } else {
+                    if (isScanningActive) {
+                        isScanningActive = false;
+                        if (currentTab === 'listings') loadListingsTable();
+                        else if (currentTab === 'matrix') loadMatrixTable();
+                        else loadChangeLog();
+                    }
+                    pContainer.classList.add('hidden');
+                    btnScan.classList.remove('opacity-50', 'pointer-events-none');
+                    btnScan.innerHTML = '<i class="fa-solid fa-play"></i><span>Sweep Now</span>';
+                    setTimeout(fetchStatus, 3500); // Normal polling
+                }
+            } catch (err) {
+                console.error("Status fetch error:", err);
+                setTimeout(fetchStatus, 5000);
+            }
+        }
+
+        async function loadListingsTable() {
+            const filter = document.getElementById('issueFilterSelect').value;
+            const size = document.getElementById('sizeFilterSelect').value;
+            const search = document.getElementById('searchInput').value;
+            const tbody = document.getElementById('listingsTableBody');
+
+            try {
+                const url = `/api/listings?filter_type=${encodeURIComponent(filter)}&size=${encodeURIComponent(size)}&search=${encodeURIComponent(search)}`;
+                const res = await fetch(url);
+                const listings = await res.json();
+
+                if (!listings || listings.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="18" class="text-center py-10 text-slate-500 border border-slate-800">No listings match current filters.</td></tr>`;
+                    return;
+                }
+
+                tbody.innerHTML = listings.map(item => {
+                    // Stock badge
+                    let stockBadge = `<span class="badge-pending px-2 py-0.5 rounded text-[10px]">PENDING</span>`;
+                    if (item.stock_status === 'LIVE') stockBadge = `<span class="badge-live px-2 py-0.5 rounded text-[10px]">LIVE</span>`;
+                    else if (item.stock_status === 'OUT_OF_STOCK') stockBadge = `<span class="badge-oos px-2 py-0.5 rounded text-[10px]">OUT OF STOCK</span>`;
+                    else if (item.stock_status === 'NOT_FOUND') stockBadge = `<span class="badge-oos px-2 py-0.5 rounded text-[10px]">404 DOG PAGE</span>`;
+
+                    // Buybox winner
+                    const sellerRaw = (item.buybox_seller || 'Unknown').trim();
+                    const sLower = sellerRaw.toLowerCase();
+                    let buyboxBadge = '';
+                    if (authorizedSellerMatch && sLower.includes(authorizedSellerMatch)) {
+                        buyboxBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">${sellerRaw}</span>`;
+                    } else if (companySellerMatch && sLower.includes(companySellerMatch)) {
+                        buyboxBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">${sellerRaw}</span>`;
+                    } else if (['unknown', 'none', '', 'pending'].includes(sLower)) {
+                        buyboxBadge = `<span class="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400">${sellerRaw}</span>`;
+                    } else {
+                        buyboxBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/30 text-red-300 border border-red-500/40">${sellerRaw}</span>`;
+                    }
+
+                    // Deal active
+                    let dealBadge = item.deal_active === 'Active' ? 
+                        `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400">Active</span>` :
+                        `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400">Inactive</span>`;
+
+                    // Price status badge
+                    let priceBadge = `<span class="badge-pending px-2 py-0.5 rounded text-[10px]">PENDING</span>`;
+                    if (item.price_status === 'SELLING_ABOVE_ASP') {
+                        priceBadge = `<span class="badge-above-asp px-2 py-0.5 rounded text-[10px] animate-pulse">&gt; ASP</span>`;
+                    } else if (item.price_status === 'BELOW_DEAL') {
+                        priceBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400">&lt; DEAL</span>`;
+                    } else if (item.price_status === 'MATCH_ASP') {
+                        priceBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-500/20 text-teal-300">MATCH ASP</span>`;
+                    } else if (item.price_status === 'MATCH_DEAL') {
+                        priceBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/30 text-emerald-300">MATCH DEAL</span>`;
+                    }
+
+                    // Deal Mismatch badge
+                    let mismatchBadge = `<span class="text-slate-600">-</span>`;
+                    if (item.is_deal_lower) {
+                        mismatchBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-600 text-white shadow animate-pulse">Deal Mismatch</span>`;
+                    }
+
+                    // Duplicate badge
+                    let dupBadge = `<span class="text-slate-600">-</span>`;
+                    if (item.is_duplicate === 1) {
+                        dupBadge = `<span class="badge-dup px-2 py-0.5 rounded text-[10px]" title="${item.duplicate_details || 'Duplicate ASIN'}">DUPLICATE</span>`;
+                    }
+
+                    const livePriceText = item.live_price ? `₹${item.live_price.toFixed(0)}` : 'N/A';
+                    let rowClass = "hover:bg-slate-800/40 transition";
+                    if (item.is_deal_lower) {
+                        rowClass = "bg-red-950/70 border-l-4 border-red-500 hover:bg-red-900/60 text-red-100 font-medium";
+                    }
+
+                    return `
+                    <tr class="${rowClass}">
+                        <td class="py-2 px-3 border border-slate-800 font-mono font-bold text-indigo-300 text-center">${item.seller_sku}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center"><span class="px-2 py-0.5 rounded bg-slate-800 text-white font-mono font-bold">${item.size}</span></td>
+                        <td class="py-2 px-3 border border-slate-800 font-mono text-slate-300 text-center">${item.parent_sku}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center font-mono">
+                            <a href="https://amazon.in/dp/${item.asin}" target="_blank" class="text-indigo-400 hover:underline inline-flex items-center gap-1 font-semibold">
+                                ${item.asin} <i class="fa-solid fa-arrow-up-right-from-square text-[9px] text-slate-500"></i>
+                            </a>
+                        </td>
+                        <td class="py-2 px-3 border border-slate-800 max-w-[200px] truncate text-slate-300" title="${item.title || ''}">${item.title || 'N/A'}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${stockBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${buyboxBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${dealBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center font-mono font-bold text-amber-300">₹${item.asp || 0}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center font-mono text-slate-300">₹${item.deal_price || 0}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${mismatchBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center font-mono font-bold ${item.is_deal_lower ? 'text-red-300 text-sm' : 'text-slate-200'}">${livePriceText}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${priceBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-xs text-slate-400 max-w-[220px] truncate" title="${item.parent_sku}">${item.parent_sku}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${dupBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-xs ${item.has_issue ? 'text-red-400 font-semibold' : 'text-slate-400'}">${item.issue_summary || 'OK'}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center text-slate-500 font-mono text-[11px]">${item.last_checked_at || 'Pending'}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">
+                            <a href="https://amazon.in/dp/${item.asin}" target="_blank" class="text-indigo-400 hover:text-white" title="Open Product on Amazon">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.error("Listings fetch error:", err);
+            }
+        }
+
+        async function saveCommentInline(parentSku, inputElem) {
+            const comment = inputElem.value;
+            try {
+                const res = await fetch('/api/comment', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({parent_sku: parentSku, comment: comment})
+                });
+                if (res.ok) {
+                    if (comment.trim().length > 0) {
+                        inputElem.className = "bg-amber-950/40 border border-amber-500/50 text-amber-200 font-bold placeholder:text-slate-500 placeholder:font-normal rounded px-2.5 py-1 text-xs w-full focus:outline-none focus:border-amber-400 focus:bg-amber-950/60 transition shadow-inner border-emerald-500";
+                    } else {
+                        inputElem.className = "bg-slate-950/60 border border-slate-800 hover:border-slate-700 text-slate-300 font-medium placeholder:text-slate-600 rounded px-2.5 py-1 text-xs w-full focus:outline-none focus:border-amber-500 focus:bg-amber-950/30 transition border-emerald-500";
+                    }
+                    setTimeout(() => {
+                        inputElem.classList.remove('border-emerald-500');
+                    }, 1200);
+                }
+            } catch (err) {
+                console.error("Save comment failed:", err);
+            }
+        }
+
+        async function loadMatrixTable() {
+            const tbody = document.getElementById('matrixTableBody');
+            const search = document.getElementById('searchInput').value.trim().toLowerCase();
+            const issueFilter = document.getElementById('issueFilterSelect').value;
+
+            try {
+                const res = await fetch('/api/matrix');
+                let matrix = await res.json();
+
+                if (search) {
+                    matrix = matrix.filter(m => 
+                        (m.parent_sku && m.parent_sku.toLowerCase().includes(search)) ||
+                        (m.master_sku && m.master_sku.toLowerCase().includes(search)) ||
+                        (m.color_code && m.color_code.toLowerCase().includes(search)) ||
+                        (m.comment && m.comment.toLowerCase().includes(search))
+                    );
+                }
+
+                if (issueFilter === 'above_asp') {
+                    matrix = matrix.filter(m => m.above_asp_sizes && m.above_asp_sizes.length > 0);
+                } else if (issueFilter === 'partial_oos') {
+                    matrix = matrix.filter(m => m.status_color === 'orange' || m.health_status === 'PARTIAL_OOS');
+                } else if (issueFilter === 'oos') {
+                    matrix = matrix.filter(m => m.status_color === 'red' || m.status_color === 'orange');
+                } else if (issueFilter === 'hijacked') {
+                    matrix = matrix.filter(m => m.health_status === 'HIJACKED');
+                } else if (issueFilter === 'live') {
+                    matrix = matrix.filter(m => m.live_status === 'Live');
+                }
+
+                if (!matrix || matrix.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="17" class="text-center py-10 text-slate-500 border border-slate-800">No styles match current filter.</td></tr>`;
+                    return;
+                }
+
+                const ALL_SIZES = ['XS', 'S', 'M', 'L', 'XL'];
+
+                tbody.innerHTML = matrix.map(m => {
+                    function renderSizePill(szKey) {
+                        const sz = m['size_' + szKey];
+                        if (!sz || !sz.exists) {
+                            return `<span class="text-slate-600 font-mono text-[11px]">-</span>`;
+                        }
+                        const stock = sz.stock || 'PENDING';
+                        const displayVal = sz.display_val || stock;
+                        const asin = sz.asin;
+                        const link = asin ? `https://www.amazon.in/dp/${asin}` : (m.amazon_link || '');
+
+                        if (stock === 'LIVE') {
+                            return link ? `<a href="${link}" target="_blank" rel="noopener noreferrer" class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/40 hover:underline transition-colors" title="Open ${szKey} on Amazon (${asin})">${displayVal}</a>`
+                                        : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${displayVal}</span>`;
+                        } else if (stock === 'OUT_OF_STOCK' || stock === 'NOT_FOUND') {
+                            return link ? `<a href="${link}" target="_blank" rel="noopener noreferrer" class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30 hover:bg-red-500/40 hover:underline transition-colors" title="Open ${szKey} on Amazon (${asin})">${displayVal}</a>`
+                                        : `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30">${displayVal}</span>`;
+                        } else {
+                            return link ? `<a href="${link}" target="_blank" rel="noopener noreferrer" class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 hover:text-white hover:underline transition-colors" title="Open ${szKey} on Amazon">${stock}</a>`
+                                        : `<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400">${stock}</span>`;
+                        }
+                    }
+
+                    // Live Status Badge
+                    let liveBadge = m.live_status === 'Live' ?
+                        `<span class="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">Live</span>` :
+                        `<span class="px-2.5 py-1 rounded text-[11px] font-bold bg-red-500/20 text-red-400 border border-red-500/40">Not Live</span>`;
+
+                    // Buybox Winner Badge (Authorized -> Green, Brand Storefront -> Orange, Else -> Red)
+                    let buyboxBadge = '';
+                    if (m.buybox_color === 'green' || (authorizedSellerMatch && (m.buybox_winner || '').toLowerCase().includes(authorizedSellerMatch))) {
+                        buyboxBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${m.buybox_winner}</span>`;
+                    } else if (m.buybox_color === 'orange' || (companySellerMatch && (m.buybox_winner || '').toLowerCase().includes(companySellerMatch))) {
+                        buyboxBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">${m.buybox_winner}</span>`;
+                    } else {
+                        buyboxBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/40">${m.buybox_winner || 'Unknown'}</span>`;
+                    }
+
+                    // Price Status Badge (Equal Deal -> Green, Equal ASP -> Aesthetic Orange, Mismatch -> Red)
+                    let priceStatusBadge = '';
+                    if (m.price_status_color === 'green') {
+                        priceStatusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${m.price_status || 'Equal Deal'}</span>`;
+                    } else if (m.price_status_color === 'orange') {
+                        priceStatusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">${m.price_status || 'Equal ASP'}</span>`;
+                    } else {
+                        priceStatusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/40">${m.price_status || 'Price Mismatch'}</span>`;
+                    }
+
+                    // Status Badge (All size live -> Green, Semi size live -> Orange, All OOS -> Red)
+                    let statusBadge = '';
+                    if (m.status_color === 'green') {
+                        statusBadge = `<span class="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${m.status_display}</span>`;
+                    } else if (m.status_color === 'red') {
+                        statusBadge = `<span class="px-2.5 py-1 rounded text-[11px] font-bold bg-red-500/20 text-red-400 border border-red-500/40">${m.status_display}</span>`;
+                    } else {
+                        statusBadge = `<span class="px-2.5 py-1 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">${m.status_display}</span>`;
+                    }
+
+                    const linkHtml = m.amazon_link ?
+                        `<a href="${m.amazon_link}" target="_blank" class="text-indigo-400 hover:text-white" title="Open Product on Amazon"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>` :
+                        `<span class="text-slate-600">-</span>`;
+
+                    const hasComment = m.comment && m.comment.trim().length > 0;
+                    const commentInputStyle = hasComment ?
+                        "bg-amber-950/40 border border-amber-500/50 text-amber-200 font-bold placeholder:text-slate-500 placeholder:font-normal rounded px-2.5 py-1 text-xs w-full focus:outline-none focus:border-amber-400 focus:bg-amber-950/60 transition shadow-inner" :
+                        "bg-slate-950/60 border border-slate-800 hover:border-slate-700 text-slate-300 font-medium placeholder:text-slate-600 rounded px-2.5 py-1 text-xs w-full focus:outline-none focus:border-amber-500 focus:bg-amber-950/30 transition";
+
+                    return `
+                    <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-2 px-2.5 border border-slate-800">
+                            <input type="text" value="${m.comment || ''}" placeholder="Add note (auto-saved)..." onblur="saveCommentInline('${m.parent_sku}', this)" class="${commentInputStyle}">
+                        </td>
+                        <td class="py-2 px-3 border border-slate-800 font-mono font-bold text-indigo-300 text-center">${m.master_sku}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-slate-300 font-semibold text-xs text-center">${m.color_code}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${liveBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${buyboxBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center font-bold text-amber-300 text-xs">${m.rating_display || '-'}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center font-mono font-bold text-amber-300">₹${m.asp || 0}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center font-mono text-slate-300">₹${m.deal_price || 0}</td>
+                        <td class="py-2 px-2 border border-slate-800 text-center">${priceStatusBadge}</td>
+                        <td class="py-2 px-1.5 border border-slate-800 text-center">${renderSizePill('XS')}</td>
+                        <td class="py-2 px-1.5 border border-slate-800 text-center">${renderSizePill('S')}</td>
+                        <td class="py-2 px-1.5 border border-slate-800 text-center">${renderSizePill('M')}</td>
+                        <td class="py-2 px-1.5 border border-slate-800 text-center">${renderSizePill('L')}</td>
+                        <td class="py-2 px-1.5 border border-slate-800 text-center">${renderSizePill('XL')}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${statusBadge}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center text-slate-400 font-mono text-[11px]">${m.last_update}</td>
+                        <td class="py-2 px-3 border border-slate-800 text-center">${linkHtml}</td>
+                    </tr>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.error("Matrix error:", err);
+            }
+        }
+
+        async function loadChangeLog() {
+            const tbody = document.getElementById('changelogTableBody');
+            try {
+                const res = await fetch('/api/logs?limit=200');
+                const logs = await res.json();
+
+                if (!logs || logs.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="10" class="text-center py-10 text-slate-500 border border-slate-800">No events recorded yet.</td></tr>`;
+                    return;
+                }
+
+                tbody.innerHTML = logs.map(l => {
+                    let sevClass = "bg-slate-800 text-slate-300";
+                    if (l.severity === "CRITICAL") sevClass = "bg-red-500/20 text-red-400 border border-red-500/30 font-bold";
+                    else if (l.severity === "WARNING") sevClass = "bg-amber-500/20 text-amber-400 border border-amber-500/30 font-bold";
+                    else if (l.severity === "INFO") sevClass = "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+
+                    return `
+                    <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-2.5 px-3 border border-slate-800 font-mono text-slate-400 text-xs">${l.timestamp}</td>
+                        <td class="py-2.5 px-3 border border-slate-800 font-mono font-semibold text-indigo-300">${l.seller_sku || '-'}</td>
+                        <td class="py-2.5 px-3 border border-slate-800 text-center"><span class="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono font-bold">${l.size || '-'}</span></td>
+                        <td class="py-2.5 px-3 border border-slate-800 font-mono text-slate-400">${l.parent_sku || '-'}</td>
+                        <td class="py-2.5 px-3 border border-slate-800 font-mono">
+                            <a href="https://amazon.in/dp/${l.asin}" target="_blank" class="hover:underline">${l.asin}</a>
+                        </td>
+                        <td class="py-2.5 px-3 border border-slate-800 font-semibold text-slate-200">${l.event_type}</td>
+                        <td class="py-2.5 px-3 border border-slate-800 text-slate-400 font-mono">${l.old_value || 'None'}</td>
+                        <td class="py-2.5 px-3 border border-slate-800 text-white font-mono font-bold">${l.new_value || ''}</td>
+                        <td class="py-2.5 px-3 border border-slate-800 text-center"><span class="px-2 py-0.5 rounded text-[10px] ${sevClass}">${l.severity}</span></td>
+                        <td class="py-2.5 px-3 border border-slate-800 text-slate-300">${l.details}</td>
+                    </tr>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.error("Log error:", err);
+            }
+        }
+
+        function switchTab(tab) {
+            currentTab = tab;
+            const matrixView = document.getElementById('matrixView');
+            const listingsView = document.getElementById('listingsView');
+            const logView = document.getElementById('changelogView');
+            const pipelineView = document.getElementById('pipelineView');
+
+            const mBtn = document.getElementById('tabBtnMatrix');
+            const lBtn = document.getElementById('tabBtnListings');
+            const cBtn = document.getElementById('tabBtnChangelog');
+            const pBtn = document.getElementById('tabBtnPipeline');
+
+            matrixView.classList.add('hidden');
+            listingsView.classList.add('hidden');
+            logView.classList.add('hidden');
+            if (pipelineView) pipelineView.classList.add('hidden');
+
+            const inactiveBtnClass = "px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-slate-300 hover:text-white transition flex items-center gap-1.5";
+            mBtn.className = inactiveBtnClass;
+            lBtn.className = inactiveBtnClass;
+            cBtn.className = inactiveBtnClass;
+            if (pBtn) pBtn.className = inactiveBtnClass;
+
+            const activeBtnClass = "px-4 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5";
+
+            if (tab === 'listings') {
+                listingsView.classList.remove('hidden');
+                lBtn.className = activeBtnClass;
+                loadListingsTable();
+            } else if (tab === 'matrix') {
+                matrixView.classList.remove('hidden');
+                mBtn.className = activeBtnClass;
+                loadMatrixTable();
+            } else if (tab === 'pipeline') {
+                if (pipelineView) pipelineView.classList.remove('hidden');
+                if (pBtn) pBtn.className = activeBtnClass;
+                loadPipelineTable();
+            } else {
+                logView.classList.remove('hidden');
+                cBtn.className = activeBtnClass;
+                loadChangeLog();
+            }
+        }
+
+        let pipelineData = [];
+        let currentPipeFilter = 'all';
+
+        async function loadPipelineTable() {
+            const tbody = document.getElementById('pipelineTableBody');
+            if (!tbody) return;
+            try {
+                const res = await fetch('/api/pipeline');
+                const data = await res.json();
+                pipelineData = Array.isArray(data) ? data : (data.items || []);
+                renderPipelineTable();
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-rose-400">Failed to load pipeline: ${err}</td></tr>`;
+            }
+        }
+
+        function filterPipeline(filterType) {
+            currentPipeFilter = filterType;
+            ['pipeFilterAll', 'pipeFilterActive', 'pipeFilterPlanned'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) {
+                    btn.className = "px-3 py-1 rounded-md text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white";
+                }
+            });
+            if (filterType === 'all') {
+                const b = document.getElementById('pipeFilterAll');
+                if (b) b.className = "px-3 py-1 rounded-md text-xs font-bold bg-indigo-600 text-white shadow";
+            } else if (filterType === 'active') {
+                const b = document.getElementById('pipeFilterActive');
+                if (b) b.className = "px-3 py-1 rounded-md text-xs font-bold bg-emerald-600 text-white shadow";
+            } else if (filterType === 'planned') {
+                const b = document.getElementById('pipeFilterPlanned');
+                if (b) b.className = "px-3 py-1 rounded-md text-xs font-bold bg-indigo-600 text-white shadow";
+            }
+            renderPipelineTable();
+        }
+
+        function renderPipelineTable() {
+            const tbody = document.getElementById('pipelineTableBody');
+            if (!tbody) return;
+            let items = pipelineData;
+            if (currentPipeFilter === 'active') {
+                items = items.filter(i => (i.status || '').toLowerCase().includes('active'));
+            } else if (currentPipeFilter === 'planned') {
+                items = items.filter(i => (i.status || '').toLowerCase().includes('planned'));
+            }
+
+            if (!items.length) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-slate-500">No items match the selected filter.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = items.map(item => {
+                const isActive = (item.status || '').toLowerCase().includes('active');
+                const statusBadge = isActive
+                    ? '<span class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 inline-flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Active on Amazon</span>'
+                    : '<span class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-indigo-950/80 text-indigo-300 border border-indigo-500/40 inline-flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span> Planned Future</span>';
+                
+                const stageBadge = isActive
+                    ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-900/60 text-emerald-200 border border-emerald-700/50">Live Catalog</span>'
+                    : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-900/60 text-amber-200 border border-amber-700/50">Pattern &amp; Listing Dev</span>';
+
+                return `
+                    <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-3 px-3 text-center font-bold text-white font-mono">${item.master_sku}</td>
+                        <td class="py-3 px-3 text-center text-slate-400 font-mono">${item.style_code}</td>
+                        <td class="py-3 px-3 text-center">${statusBadge}</td>
+                        <td class="py-3 px-3 text-slate-300 text-xs">${item.colors_summary || '-'}</td>
+                        <td class="py-3 px-3 text-center font-semibold text-teal-300">${item.sizes || 'XS, S, M, L, XL'}</td>
+                        <td class="py-3 px-3 text-center font-bold text-amber-400 font-mono">${item.asp ? '₹' + item.asp : '-'}</td>
+                        <td class="py-3 px-3 text-center font-bold text-amber-300 font-mono">${item.deal_price ? '₹' + item.deal_price : '-'}</td>
+                        <td class="py-3 px-3 text-center">${stageBadge}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function applyFilters() {
+            if (currentTab === 'listings') loadListingsTable();
+            else if (currentTab === 'matrix') loadMatrixTable();
+        }
+
+        function debounceSearch() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(applyFilters, 300);
+        }
+
+        async function triggerScan() {
+            const btnScan = document.getElementById('btnScanNow');
+            const pContainer = document.getElementById('scanProgressBarContainer');
+
+            // Immediate visual feedback
+            btnScan.classList.add('opacity-50', 'pointer-events-none');
+            btnScan.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Starting Sweep...</span>';
+            pContainer.classList.remove('hidden');
+            document.getElementById('scanProgressBar').style.width = '3%';
+            document.getElementById('scanPercentText').innerText = 'Starting...';
+            document.getElementById('scanStatusText').innerText = 'Dispatching parallel workers across 414 unique ASINs...';
+
+            try {
+                const res = await fetch('/api/scan', { method: 'POST' });
+                const data = await res.json();
+                if (data.status === 'started' || data.status === 'already_running') {
+                    isScanningActive = true;
+                    setTimeout(fetchStatus, 600);
+                } else {
+                    alert(data.message);
+                    btnScan.classList.remove('opacity-50', 'pointer-events-none');
+                    btnScan.innerHTML = '<i class="fa-solid fa-play"></i><span>Sweep Now</span>';
+                    pContainer.classList.add('hidden');
+                }
+            } catch (err) {
+                alert("Sweep error: " + err);
+                btnScan.classList.remove('opacity-50', 'pointer-events-none');
+                btnScan.innerHTML = '<i class="fa-solid fa-play"></i><span>Sweep Now</span>';
+                pContainer.classList.add('hidden');
+            }
+        }
+
+        async function handleUpload(e) {
+            e.preventDefault();
+            const fileInput = document.getElementById('excelFileInput');
+            if (!fileInput.files.length) return;
+
+            const btn = document.getElementById('btnUploadSubmit');
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+            btn.disabled = true;
+
+            const syncModeEl = document.querySelector('input[name="catalogSyncMode"]:checked');
+            const syncMode = syncModeEl ? syncModeEl.value : 'merge';
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+            formData.append("sync_mode", syncMode);
+
+            try {
+                const res = await fetch('/api/upload-excel', { method: 'POST', body: formData });
+                const result = await res.json();
+                if (result.status === 'ok') {
+                    alert(result.message || "Catalog updated successfully!");
+                    closeModal('uploadModal');
+                    fileInput.value = '';
+                    fetchStatus();
+                    applyFilters();
+                } else {
+                    alert("Upload error: " + (result.detail || result.message || "Failed"));
+                }
+            } catch (err) {
+                alert("Upload failed: " + err);
+            } finally {
+                btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Upload &amp; Sync';
+                btn.disabled = false;
+            }
+        }
+
+        async function loadSettings() {
+            try {
+                const res = await fetch('/api/settings');
+                const data = await res.json();
+                document.getElementById('settingAuthSeller').value = data.authorized_seller || '';
+                document.getElementById('settingCompanySeller').value = data.company_seller || '';
+                document.getElementById('settingInterval').value = data.scan_interval || 30;
+                document.getElementById('settingWorkers').value = data.concurrent_workers || 6;
+                document.getElementById('settingDelay').value = data.delay_between_requests || 0.4;
+                document.getElementById('settingWaPhone').value = data.callmebot_phone || '';
+                document.getElementById('settingWaApiKey').value = data.callmebot_key || '';
+                document.getElementById('settingSmtpUser').value = data.smtp_user || '';
+                document.getElementById('settingAlertEmail').value = data.alert_email || '';
+                document.getElementById('settingSecondaryUrl').value = data.secondary_ping_url || '';
+                document.getElementById('settingGoogleSheetUrl').value = data.google_sheet_url || '';
+                document.getElementById('settingGoogleSheetEnabled').checked = !!data.google_sheets_enabled;
+                if (data.service_account_email) {
+                    document.getElementById('serviceAccountEmailSpan').innerText = data.service_account_email;
+                }
+            } catch (e) {
+                console.error("Load settings error:", e);
+            }
+        }
+
+        async function saveSettings(e) {
+            e.preventDefault();
+            const payload = {
+                authorized_seller: document.getElementById('settingAuthSeller').value,
+                company_seller: document.getElementById('settingCompanySeller').value,
+                scan_interval: parseInt(document.getElementById('settingInterval').value),
+                concurrent_workers: parseInt(document.getElementById('settingWorkers').value) || 6,
+                delay_between_requests: parseFloat(document.getElementById('settingDelay').value) || 0.4,
+                google_sheet_url: document.getElementById('settingGoogleSheetUrl').value,
+                google_sheets_enabled: document.getElementById('settingGoogleSheetEnabled').checked,
+                callmebot_phone: document.getElementById('settingWaPhone').value,
+                callmebot_key: document.getElementById('settingWaApiKey').value,
+                smtp_user: document.getElementById('settingSmtpUser').value,
+                smtp_pass: document.getElementById('settingSmtpPass').value,
+                alert_email: document.getElementById('settingAlertEmail').value,
+                secondary_ping_url: document.getElementById('settingSecondaryUrl').value
+            };
+
+            try {
+                const res = await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const resp = await res.json();
+                alert(resp.message);
+                closeModal('settingsModal');
+                fetchStatus();
+            } catch (err) {
+                alert("Failed to save settings: " + err);
+            }
+        }
+
+        async function manualSyncGoogleSheets() {
+            const sheetUrl = document.getElementById('settingGoogleSheetUrl').value.trim();
+            if (!sheetUrl) {
+                alert("Please enter your Google Sheet URL first, then click Save Settings.");
+                return;
+            }
+            const btn = document.getElementById('btnSyncSheets');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Syncing...';
+            try {
+                await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ google_sheet_url: sheetUrl, google_sheets_enabled: true })
+                });
+
+                const res = await fetch('/api/sync-google-sheets', { method: 'POST' });
+                const data = await res.json();
+                if (res.ok) {
+                    alert('✅ ' + data.message);
+                } else {
+                    alert('❌ Sync Error: ' + (data.detail || data.message || 'Check permissions'));
+                }
+            } catch (err) {
+                alert('❌ Sync failed: ' + err);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        }
+
+        async function triggerAutoHeal() {
+            const btn = document.getElementById('btnAutoHeal');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-teal-400"></i><span>Fixing...</span>';
+            try {
+                const res = await fetch('/api/auto-heal', { method: 'POST' });
+                const data = await res.json();
+                if (res.ok) {
+                    alert('🛡️ Auto-Fix Complete!\n\n' + (data.message || 'All worksheets purged & database bounds verified.'));
+                    applyFilters();
+                } else {
+                    alert('Auto-Heal Notice: ' + (data.detail || data.message || 'Error'));
+                }
+            } catch (err) {
+                alert('Auto-Heal error: ' + err);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        }
+
+        function openModal(id) {
+            if (id === 'settingsModal') loadSettings();
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            switchTab('matrix');
+            fetchStatus();
+        });
+    </script>
+</body>
+</html>

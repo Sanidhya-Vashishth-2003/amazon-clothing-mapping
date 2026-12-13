@@ -1,0 +1,50 @@
+services:
+  # 1. Main Amazon Clothing Mapping Web Service & Dashboard
+  - type: web
+    name: amazon-clothing-mapping
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    plan: free
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: BRAND_NAME
+        value: "DemoApparel"
+      - key: AUTHORIZED_SELLER
+        value: "Authorized Retail Partner"
+      - key: COMPANY_SELLER
+        value: "Brand Storefront"
+      - key: SCAN_INTERVAL_MINUTES
+        value: "30"
+      - key: CONCURRENT_WORKERS
+        value: "6"
+      - key: DELAY_BETWEEN_REQUESTS
+        value: "0.4"
+      - key: CALLMEBOT_ENABLED
+        value: "false"
+      - key: EMAIL_NOTIFICATIONS_ENABLED
+        value: "false"
+      - key: KEEP_ALIVE_INTERVAL_MINUTES
+        value: "12"
+      # Set to the URL of the companion service once created:
+      # - key: SECONDARY_PING_URL
+      #   value: https://amazon-clothing-companion-pinger.onrender.com
+
+  # 2. Companion Keep-Alive Ping Service (To keep Main service active 24/7)
+  - type: web
+    name: amazon-clothing-companion-pinger
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python companion_pinger.py
+    plan: free
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: PING_INTERVAL_SECONDS
+        value: "720" # 12 minutes
+      # Set to the URL of the main service once created:
+      # - key: MAIN_SERVER_URL
+      #   value: https://amazon-clothing-mapping.onrender.com

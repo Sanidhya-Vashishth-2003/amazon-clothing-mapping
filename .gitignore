@@ -1,0 +1,26 @@
+# Environment & Credentials (NEVER commit)
+.env
+.env.*
+service_account.json
+*.json
+!package.json
+
+# Spreadsheets, Databases & Reports (NEVER commit real catalog data)
+*.xlsx
+*.xls
+*.csv
+*.db
+*.db-shm
+*.db-wal
+uploaded_*.xlsx
+
+# Python & IDE
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+scratch/
+*.log
+.DS_Store
+Thumbs.db
